@@ -1,38 +1,130 @@
 import * as moment from "moment-timezone"
 
+function makeIntervalByIndex(idx) {
+  const startMinutes = idx * 30;
+  const startH = Math.floor(startMinutes / 60);
+  const startM = startMinutes % 60;
+  const endMinutes = startMinutes + 30;
+  const endH = Math.floor(endMinutes / 60);
+  const endM = endMinutes % 60;
+  const pad = n => (n < 10 ? "0" + n : "" + n);
+  return { start: `${pad(startH)}:${pad(startM)}`, end: `${pad(endH)}:${pad(endM)}` };
+}
+
+function groupIntervals(intervals, meta) {
+  const results = [];
+  if (!intervals.length) return results;
+
+  let currentStart = intervals[0].start;
+  let currentEnd = intervals[0].end;
+
+  for (let i = 1; i < intervals.length; i++) {
+    if (intervals[i].start === currentEnd) {
+      // без розриву — зливаємо
+      currentEnd = intervals[i].end;
+    } else {
+      results.push({
+        date: meta.date,
+        startTime: currentStart,
+        endTime: currentEnd,
+        provider: meta.provider,
+        electricity: "off",
+        queue: meta.queue,
+      });
+      currentStart = intervals[i].start;
+      currentEnd = intervals[i].end;
+    }
+  }
+
+  // додаємо останній
+  results.push({
+    date: meta.date,
+    startTime: currentStart,
+    endTime: currentEnd,
+    provider: meta.provider,
+    electricity: "off",
+    queue: meta.queue,
+  });
+
+  return results;
+}
+
+function parseDayTables($, table, date, provider) {
+  const allEvents = [];
+  let offset = 0; // чергуємо колонки
+
+  for (let i = 0; i <= 11; i++) {
+    const row = $(table).find("tbody tr")[2 + i];
+    if (!row) continue;
+
+    const queue = $(row).find("td").eq(offset).text().trim();
+
+    const meta = {
+      date,
+      provider,
+      queue,
+    };
+
+    const intervals = [];
+
+    $(row)
+      .find("td")
+      .each((j, el) => {
+        const style = $(el).attr("style") || "";
+
+        // колір відключення
+        if (style.includes("background: #ff3333")) {
+          // зсув через перші службові колонки
+          const interval = makeIntervalByIndex(j - offset - 2);
+          intervals.push(interval);
+        }
+      });
+
+    const grouped = groupIntervals(intervals, meta);
+    allEvents.push(...grouped);
+
+    // міняємо зсув кожен рядок
+    offset = offset === 0 ? 1 : 0;
+  }
+
+  return allEvents;
+}
+
 export const transform = ($) => {
-  const table = $('#fetched-data-container');
+  const target = $("h2").filter((i, el) => {
+    return $(el).text().includes("Графіки погодинних відключень");
+  });
+
+  // 2️⃣ Find the first two <table> siblings that come after it
+  const tables = target.nextAll("table").slice(0, 2);
 
   const today = moment.tz("Europe/Kiev").format('DD.MM.YYYY');
   const tomorrow = moment.tz("Europe/Kiev").add(1, 'day').format('DD.MM.YYYY');
 
-  const firstRow = table.find('tbody  tr')[3]
-  const secondRow = table.find('tbody  tr')[4]
-
   let todayEvents = []
   let tomorrowEvents = []
 
-  let hasTodayData = false;
-  let hasTomorrowData = false;
+  let hasTodayData = true;
+  let hasTomorrowData = true;
 
-  if ($(firstRow.children[0]).text().trim() === today) {
-    todayEvents = addTodayEvents($, firstRow.children)
-    hasTodayData = true
+  if (tables[0]) {
+    const firstRow = $(tables[0]).find("tr").eq(0);
+    const tdText = firstRow.find("td").eq(3).text().trim().toLowerCase();
+
+    if (tdText === today) {
+      todayEvents = parseDayTables($, tables[0], today, "ZHYTOE");
+      hasTodayData = true;
+    }
   }
 
-  if ($(firstRow.children[0]).text().trim() === tomorrow) {
-    tomorrowEvents = addTomorrowEvents($, firstRow.children)
-    hasTomorrowData = true
-  }
+  if (tables[1]) {
+    const firstRow = $(tables[0]).find("tr").eq(0);
+    const tdText = firstRow.find("td").eq(3).text().trim().toLowerCase();
 
-  if ($(secondRow.children[0]).text().trim() === today) {
-    todayEvents = addTodayEvents($, secondRow.children)
-    hasTodayData = true
-  }
-
-  if ($(secondRow.children[0]).text().trim() === tomorrow) {
-    tomorrowEvents = addTomorrowEvents($, secondRow.children)
-    hasTomorrowData = true
+    if (tdText === tomorrow) {
+      tomorrowEvents = parseDayTables($, tables[1], tomorrow, "ZHYTOE");
+      hasTomorrowData = true;
+    }
   }
 
   return {
