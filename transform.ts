@@ -18,6 +18,11 @@ function groupIntervals(intervals, meta) {
   let date = meta.date + "";
   date = date.replace(/\./g, "-")
 
+  if (/^\d{2}-\d{2}-\d{4}$/.test(date)) {
+    const [day, month, year] = date.split("-");
+    date = `${year}-${month}-${day}`;
+  }
+
   let currentStart = intervals[0].start;
   let currentEnd = intervals[0].end;
 
