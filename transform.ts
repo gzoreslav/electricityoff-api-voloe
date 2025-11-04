@@ -118,7 +118,7 @@ export const transform = ($) => {
   }
 
   if (tables[1]) {
-    const firstRow = $(tables[0]).find("tr").eq(0);
+    const firstRow = $(tables[1]).find("tr").eq(0);
     const tdText = firstRow.find("td").eq(3).text().trim().toLowerCase();
 
     if (tdText === tomorrow) {
