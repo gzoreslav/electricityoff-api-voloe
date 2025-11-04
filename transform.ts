@@ -24,7 +24,7 @@ function groupIntervals(intervals, meta) {
       currentEnd = intervals[i].end;
     } else {
       results.push({
-        date: meta.date,
+        date: meta.date.replace(/[:]/g, "-"),
         startTime: currentStart,
         endTime: currentEnd,
         provider: meta.provider,
@@ -38,7 +38,7 @@ function groupIntervals(intervals, meta) {
 
   // додаємо останній
   results.push({
-    date: meta.date,
+    date: meta.date.replace(/[:]/g, "-"),
     startTime: currentStart,
     endTime: currentEnd,
     provider: meta.provider,
