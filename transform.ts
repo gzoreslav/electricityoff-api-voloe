@@ -104,8 +104,8 @@ export const transform = ($) => {
   let todayEvents = []
   let tomorrowEvents = []
 
-  let hasTodayData = true;
-  let hasTomorrowData = true;
+  let hasTodayData = false;
+  let hasTomorrowData = false;
 
   if (tables[0]) {
     const firstRow = $(tables[0]).find("tr").eq(0);
