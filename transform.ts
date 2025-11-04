@@ -59,13 +59,13 @@ function groupIntervals(intervals, meta) {
 
 function parseDayTables($, table, date, provider) {
   const allEvents = [];
-  let offset = 0; // чергуємо колонки
+  let offset = 1; // чергуємо колонки
 
   for (let i = 0; i <= 11; i++) {
     const row = $(table).find("tbody tr")[2 + i];
     if (!row) continue;
 
-    const queue = $(row).find("td").eq(1 + offset).text().trim();
+    const queue = $(row).find("td").eq(offset).text().trim();
 
     const meta = {
       date,
