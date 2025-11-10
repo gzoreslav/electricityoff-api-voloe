@@ -1,187 +1,128 @@
 import * as moment from "moment-timezone"
+import * as cheerio from 'cheerio';
 
-function makeIntervalByIndex(idx) {
-  const startMinutes = idx * 30;
-  const startH = Math.floor(startMinutes / 60);
-  const startM = startMinutes % 60;
-  const endMinutes = startMinutes + 30;
-  const endH = Math.floor(endMinutes / 60);
-  const endM = endMinutes % 60;
-  const pad = n => (n < 10 ? "0" + n : "" + n);
-  return { start: `${pad(startH)}:${pad(startM)}`, end: `${pad(endH)}:${pad(endM)}` };
-}
+export function extractOutageRows(html, dateStr) {
+  const $ = cheerio.load(html);
 
-function groupIntervals(intervals, meta) {
-  const results = [];
-  if (!intervals.length) return results;
+  // беремо саме HTML тіла, щоб зберегти <br>
+  const bodyHtml = $("body").html() || "";
 
-  let date = meta.date + "";
-  date = date.replace(/\./g, "-")
+  // 1) розрізаємо HTML на “рядки” по <br> і </p>
+  const lines = bodyHtml
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n")
+    // прибираємо всі інші теги
+    .replace(/<[^>]+>/g, "")
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
 
-  if (/^\d{2}-\d{2}-\d{4}$/.test(date)) {
-    const [day, month, year] = date.split("-");
-    date = `${year}-${month}-${day}`;
+  // нормалізуємо дату для пошуку
+  const dateLower = dateStr.toLowerCase();
+
+  // 2) шукаємо рядок, де є наша дата і згадка про ГПВ
+  const startIndex = lines.findIndex((line) => {
+    const norm = line
+      .replace(/[“”«»]/g, '"')
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+    return (
+      norm.includes(dateLower) &&
+      (norm.includes("гпв") ||
+        norm.includes("графік") ||
+        norm.includes("відключ") ||
+        norm.includes("укренерго"))
+    );
+  });
+
+  if (startIndex === -1) {
+    return [];
   }
 
-  let currentStart = intervals[0].start;
-  let currentEnd = intervals[0].end;
+  const result = [];
+  let started = false;
 
-  for (let i = 1; i < intervals.length; i++) {
-    if (intervals[i].start === currentEnd) {
-      // без розриву — зливаємо
-      currentEnd = intervals[i].end;
-    } else {
-      results.push({
-        date: date,
-        startTime: currentStart,
-        endTime: currentEnd,
-        provider: meta.provider,
-        electricity: "off",
-        queue: meta.queue,
-      });
-      currentStart = intervals[i].start;
-      currentEnd = intervals[i].end;
+  // 3) йдемо по наступних рядках після дати і збираємо ті, що починаються з 1.1: ... 6.2:
+  for (let i = startIndex + 1; i < lines.length; i++) {
+    const line = lines[i];
+
+    // рядок черги?
+    const m = line.match(/^([1-6]\.[12]):\s*(.+)$/);
+    if (m) {
+      started = true;
+      // нормалізуємо різні тире
+      const cleaned = line.replace(/\s*[–—-]\s*/g, " – ").trim();
+      result.push(cleaned);
+
+      // якщо це 6.2 — можна зупинятись
+      if (cleaned.startsWith("6.2:")) {
+        break;
+      }
+      continue;
+    }
+
+    // якщо ми вже почали збирати черги, а рядок більше не підходить — стоп
+    if (started) {
+      break;
+    }
+    // якщо ще не почали — це можуть бути службові рядки типу
+    // "Години відсутності..." — їх пропускаємо
+  }
+
+  return result;
+}
+
+function parseOutageRows(rows, date, provider) {
+  const result = [];
+
+  for (const row of rows) {
+    // приклад рядка: "1.1: 07:00 – 10:30, 14:00 – 21:00"
+    const [queuePart, timesPart] = row.split(/:(.+)/).map(s => s.trim());
+
+    console.log(queuePart, timesPart);
+
+    if (!queuePart || !timesPart) continue;
+
+    // розбиваємо інтервали по комі або крапці з комою
+    const intervals = timesPart.split(/[;,]/).map(t => t.trim()).filter(Boolean);
+
+    for (const interval of intervals) {
+      // розділяємо "07:00 – 10:30"
+      const [start, end] = interval.split("–").map(s => s.trim());
+      if (start && end) {
+        result.push({
+          date,
+          startTime: start,
+          endTime: end,
+          provider,
+          electricity: "off",
+          queue: queuePart
+        });
+      }
     }
   }
 
-  // додаємо останній
-  results.push({
-    date: date,
-    startTime: currentStart,
-    endTime: currentEnd,
-    provider: meta.provider,
-    electricity: "off",
-    queue: meta.queue,
-  });
-
-  return results;
-}
-
-function parseDayTables($, table, date, provider) {
-  const allEvents = [];
-  let offset = 1; // чергуємо колонки
-
-  for (let i = 0; i <= 11; i++) {
-    const row = $(table).find("tbody tr")[2 + i];
-    if (!row) continue;
-
-    const queue = $(row).find("td").eq(offset).text().trim();
-
-    const meta = {
-      date,
-      provider,
-      queue,
-    };
-
-    const intervals = [];
-
-    $(row)
-      .find("td")
-      .each((j, el) => {
-        const style = $(el).attr("style") || "";
-
-        // колір відключення
-        if (style.includes("background: #ff3333")) {
-          // зсув через перші службові колонки
-          const interval = makeIntervalByIndex(j - offset - 2);
-          intervals.push(interval);
-        }
-      });
-
-    const grouped = groupIntervals(intervals, meta);
-    allEvents.push(...grouped);
-
-    // міняємо зсув кожен рядок
-    offset = offset === 0 ? 1 : 0;
-  }
-
-  return allEvents;
+  return result;
 }
 
 export const transform = ($) => {
-  const target = $("h2").filter((i, el) => {
-    return $(el).text().includes("Графіки погодинних відключень");
-  });
+  const today = moment.tz("Europe/Kiev").format('YYYY-MM-DD');
+  const tomorrow = moment.tz("Europe/Kiev").add(1, 'day').format('YYYY-MM-DD');
 
-  // 2️⃣ Find the first two <table> siblings that come after it
-  const tables = target.nextAll("table").slice(0, 2);
+  moment.locale("uk");
 
-  const today = moment.tz("Europe/Kiev").format('DD.MM.YYYY');
-  const tomorrow = moment.tz("Europe/Kiev").add(1, 'day').format('DD.MM.YYYY');
+  const todayS = moment.tz("Europe/Kiev").format('D MMMM');
+  const tomorrowS = moment.tz("Europe/Kiev").add(1, 'day').format('D MMMM');
 
-  let todayEvents = []
-  let tomorrowEvents = []
+  const todayRows = extractOutageRows($.html(), todayS)
+  const tomorrowRows = extractOutageRows($.html(),tomorrowS)
 
-  let hasTodayData = false;
-  let hasTomorrowData = false;
-
-  if (tables[0]) {
-    const firstRow = $(tables[0]).find("tr").eq(0);
-    const tdText = firstRow.find("td").eq(3).text().trim().toLowerCase();
-
-    if (tdText === today) {
-      todayEvents = parseDayTables($, tables[0], today, "ZHYTOE");
-      hasTodayData = true;
-    }
-  }
-
-  if (tables[1]) {
-    const firstRow = $(tables[1]).find("tr").eq(0);
-    const tdText = firstRow.find("td").eq(3).text().trim().toLowerCase();
-
-    if (tdText === tomorrow) {
-      tomorrowEvents = parseDayTables($, tables[1], tomorrow, "ZHYTOE");
-      hasTomorrowData = true;
-    }
-  }
+  const todayEvents = parseOutageRows(todayRows, today, "ZAPOE");
+  const tomorrowEvents = parseOutageRows(tomorrowRows, tomorrow, "ZAPOE");
 
   return {
     events: [...todayEvents, ...tomorrowEvents],
-    hasTodayData,
-    hasTomorrowData
+    hasTodayData: todayRows.length > 0,
+    hasTomorrowData: tomorrowRows.length > 0,
   }
-}
-
-const addTodayEvents = ($, element) => {
-  const date = moment.tz("Europe/Kiev").format('YYYY-MM-DD');
-  return addEvents($, element, date)
-}
-
-const addTomorrowEvents = ($, element) => {
-  const date = moment.tz("Europe/Kiev").add(1, 'day').format('YYYY-MM-DD');
-  return addEvents($, element, date)
-}
-
-const queueMap = {
-  [1]: "1",
-  [2]: "2",
-  [3]: "3",
-  [4]: "4",
-  [5]: "5",
-  [6]: "6",
-}
-
-const addEvents = ($, element, date) => {
-  let result = []
-
-  element.forEach((element, index) => {
-    if (index > 0) {
-      element.children.forEach((el) => {
-        const timeRange = $(el).text().split(' - ')
-
-        if (timeRange.length === 2) {
-          result.push({
-            date,
-            startTime: timeRange[0],
-            endTime: timeRange[1],
-            electricity: "off",
-            provider: "RIVOE",
-            queue: queueMap[index]
-          })
-        }
-      })
-    }
-  })
-
-  return result
 }
