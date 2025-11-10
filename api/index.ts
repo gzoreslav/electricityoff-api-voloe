@@ -15,7 +15,7 @@ const URL = 'https://www.zoe.com.ua/%d0%b3%d1%80%d0%b0%d1%84%d1%96%d0%ba%d0%b8-%
 app.get('/api/v1/off', async (req, res) => {
   try {
     // Get the HTML from the URL
-    axios.get(URL).then((response) => {
+    axios.get(`https://www.eoff-api.info/api/v1/mirror/${encodeURIComponent(URL)}`).then((response) => {
       const html = response.data;
 
       // Load the HTML into cheerio
