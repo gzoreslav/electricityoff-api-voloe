@@ -79,8 +79,6 @@ function parseOutageRows(rows, date, provider) {
     // приклад рядка: "1.1: 07:00 – 10:30, 14:00 – 21:00"
     const [queuePart, timesPart] = row.split(/:(.+)/).map(s => s.trim());
 
-    console.log(queuePart, timesPart);
-
     if (!queuePart || !timesPart) continue;
 
     // розбиваємо інтервали по комі або крапці з комою
