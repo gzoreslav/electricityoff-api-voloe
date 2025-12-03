@@ -322,6 +322,8 @@ app.get('/api/v1/off', async (req, res) => {
 
     res.send({
       events: [...todayEvents, ...tomorrowEvents],
+      hasTodayData: !!todayImageUrl,
+      hasTomorrowData: !!tomorrowImageUrl,
       serverTime: moment.tz('Europe/Kiev').format('DD-MM-YYYY HH:mm')
     });
 
