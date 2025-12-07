@@ -12,7 +12,7 @@ app.get('/api/v1', (req, res) => res.send('ZaporizhzhiyaOff API Status: OK'));
 const URL_TODAY = 'https://api-toe-poweron.inneti.net/api/options?option_key=pw_gpv_image_today';
 const URL_TOMORROW = 'https://api-toe-poweron.inneti.net/api/options?option_key=pw_gpv_image_tomorrow';
 
-const API_URL = "http://194.1.182.138/provider";
+const API_URL = "http://185.67.1.123:3000/provider";
 const API_KEY = "Z+GhQhqDy6mlRHQJarLMchzCxphCyIfmPwt1188T4MU=";
 
 const fetchHtml = async (targetUrl) => {
